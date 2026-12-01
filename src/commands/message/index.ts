@@ -13,10 +13,11 @@ import { messagePinAction } from './pin.js';
 import { messageUnpinAction } from './unpin.js';
 import { messagePollAction } from './poll.js';
 import { messageWatchAction } from './watch.js';
+import { messageClickAction } from './click.js';
 
 /**
  * Create the `message` command group with history, search, get, pinned, send, forward, react, replies,
- * edit, delete, pin, unpin, poll, and watch subcommands.
+ * edit, delete, pin, unpin, poll, watch, and click subcommands.
  *
  * Usage:
  *   tg message history <chat>               - Read message history from a chat
@@ -32,6 +33,7 @@ import { messageWatchAction } from './watch.js';
  *   tg message pin <chat> <id>              - Pin a message (silent by default)
  *   tg message unpin <chat> <id>            - Unpin a message
  *   tg message poll <chat>                  - Send a poll to a chat
+ *   tg message click <chat> <id> [index]    - Press an inline keyboard button (--data / --list)
  */
 export function createMessageCommand(): Command {
   const message = new Command('message')
@@ -74,6 +76,27 @@ Public hashtag search (gramjs layer 198; full-text query needs a newer telegram 
     .argument('<ids>', 'Message IDs (comma-separated, max 100)')
     .description('Get specific messages by ID')
     .action(messageGetAction);
+
+  message
+    .command('click')
+    .argument('<chat>', 'Chat ID, username, or @username')
+    .argument('<msg-id>', 'Message ID that carries the inline keyboard')
+    .argument('[index]', 'Button index, 1-based, row-major over replyMarkup rows')
+    .option('--data <callback_data>', 'Press the button with this callback_data (exact match)')
+    .option('--list', 'Only list the buttons; do not press anything')
+    .description('Press an inline keyboard button on a bot message')
+    .addHelpText('after', `
+Buttons are addressed in one of three ways:
+  tg message click <chat> <msg-id> 1        # 1-based, row-major over replyMarkup.rows[].buttons[]
+  tg message click <chat> <msg-id> --data cb:seller:menu
+  tg message click <chat> <msg-id> --list   # print buttons without pressing
+
+Useful for end-to-end tests of inline UIs: Telegram Bot API cannot emit a
+callback_query, a real MTProto client can.
+
+Message ids are MTProto ids returned by tg-cli (message send / message
+history). Bot API message_id values from sendMessage are NOT the same.`)
+    .action(messageClickAction);
 
   message
     .command('pinned')
