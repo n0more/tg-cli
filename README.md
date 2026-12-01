@@ -242,6 +242,10 @@ tg message react <chat> <msg-id> <emoji> [--remove]
 tg message pin <chat> <msg-id> [--notify]
 tg message unpin <chat> <msg-id>
 tg message poll <chat> --question <q> --option <o1> --option <o2> [--quiz --correct N]
+tg message click <chat> <msg-id> <index>   # Press an inline button (1-based, row-major)
+tg message click <chat> <msg-id> --data <callback_data>
+tg message click <chat> <msg-id> --list    # Show buttons, press nothing
+# msg-id is the MTProto id from `message send`/`message history` (Bot API ids differ)
 
 # Watch (requires daemon)
 tg message watch <chat> [--topic ID]     # Stream new messages in real-time
