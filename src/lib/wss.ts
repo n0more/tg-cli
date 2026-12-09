@@ -14,13 +14,19 @@ export function wssHost(dcId: number): string {
   return `${DC_NAMES[dcId - 1]}.web.telegram.org`;
 }
 
-/** Bound TLS/upgrade waits and cancel an upgrade when the client is destroyed. */
+/**
+ * Bound TLS/upgrade waits and cancel an upgrade when the client is destroyed.
+ *
+ * teleproto builds connections with a socket factory that receives only the
+ * keep-alive interval (`new params.socket(keepAliveInterval)`); the proxy, when
+ * configured, lives on the client transport rather than the connection.
+ */
 export class WssSocket extends PromisedWebSockets {
   private current?: PromisedWebSockets;
   private cancelConnect?: () => void;
   private generation = 0;
 
-  override async connect(port: number, ip: string, testServers = false): Promise<unknown> {
+  override async connect(port: number, ip: string, testServers = false): Promise<void> {
     const closing = this.close();
     const generation = this.generation;
     await closing;
@@ -35,7 +41,7 @@ export class WssSocket extends PromisedWebSockets {
       timer = setTimeout(() => reject(new Error('TIMEOUT')), 10_000);
     });
     try {
-      return await Promise.race([socket.connect(port, ip, testServers), interrupted]);
+      await Promise.race([socket.connect(port, ip, testServers), interrupted]);
     } catch (error) {
       await socket.close().catch(() => {});
       throw error;
@@ -65,36 +71,26 @@ export class WssSocket extends PromisedWebSockets {
 /** Map every connection by DC, including migration and borrowed media senders. */
 export class DiagnosticWSS extends ConnectionTCPObfuscated {
   constructor(params: ConstructorParameters<typeof ConnectionTCPObfuscated>[0]) {
-    if (params.proxy) {
-      throw new TgError('WSS transport does not support an explicit proxy', ErrorCode.INVALID_OPTIONS);
-    }
-    super({ ...params, ip: wssHost(params.dcId), port: 443, socket: WssSocket });
+    super({ ...params, ip: wssHost(params.dcId), port: 443 });
   }
 
-  override async _connect(): Promise<void> {
-    try { await super._connect(); }
+  override async connect(): Promise<void> {
+    try { await super.connect(); }
     catch (error) {
-      this._log.error(`Transport connect failed: ${describeTransportError(error)}`);
-      await this.socket.close().catch(() => {});
+      this.log.error(`Transport connect failed: ${describeTransportError(error)}`);
       throw error;
     }
   }
 
-  override async _recv(): Promise<Buffer> {
-    try { return await super._recv(); }
+  override async recv(): Promise<Buffer> {
+    try { return await super.recv(); }
     catch (error) {
-      if (this.isConnected()) this._log.error(`Transport receive failed: ${describeTransportError(error)}`);
+      if (this.isConnected()) this.log.error(`Transport receive failed: ${describeTransportError(error)}`);
       throw error;
     }
-  }
-
-  override async disconnect(): Promise<void> {
-    // gramjs's base implementation skips an in-progress TLS/WS connection.
-    try { await super.disconnect(); }
-    finally { await this.socket.close(); }
   }
 
   override toString(): string {
-    return `${this._ip}:443/WSS`;
+    return `${this.ip}:443/WSS`;
   }
 }

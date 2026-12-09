@@ -5,7 +5,7 @@
 ## Stack
 
 - TypeScript 5.9, strict, `module`/`moduleResolution`: Node16
-- Commander 14, `telegram` (gramjs), `conf`, `proper-lockfile`, `zod`, `@toon-format/toon`, `picocolors`
+- Commander 14, `telegram` (npm alias → `teleproto` 1.236, MTProto layer 236; rich messages, paginated parts), `conf`, `proper-lockfile`, `zod`, `@toon-format/toon`, `picocolors`
 - tsup (ESM, Node 20 target), vitest (globals)
 - No ESLint / Prettier
 

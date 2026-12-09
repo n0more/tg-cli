@@ -12,12 +12,18 @@ const { mockConnect, mockDestroy, mockClient } = vi.hoisted(() => {
   return { mockConnect, mockDestroy, mockClient };
 });
 
-vi.mock('telegram', () => ({
-  TelegramClient: vi.fn().mockImplementation(() => mockClient),
-  sessions: {
-    StringSession: vi.fn().mockImplementation((s: string) => ({ _session: s })),
-  },
-}));
+vi.mock('telegram', async (importOriginal) => {
+  // Load the real module first so the SDK's generated API registry is fully
+  // initialized before subpath imports (Logger/Helpers) reach it.
+  const actual = await importOriginal<typeof import('telegram')>();
+  return {
+    ...actual,
+    TelegramClient: vi.fn().mockImplementation(() => mockClient),
+    sessions: {
+      StringSession: vi.fn().mockImplementation((s: string) => ({ _session: s })),
+    },
+  };
+});
 
 vi.mock('../../src/lib/errors.js', async () => {
   const actual = await vi.importActual<typeof import('../../src/lib/errors.js')>('../../src/lib/errors.js');

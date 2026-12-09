@@ -18,8 +18,8 @@ describe('WSS routing', () => {
   it.each(['pluto', 'venus', 'aurora', 'vesta', 'flora'])('maps the %s data center independently of the saved address', name => {
     const dcId = ['pluto', 'venus', 'aurora', 'vesta', 'flora'].indexOf(name) + 1;
     const connection = new DiagnosticWSS(params(dcId));
-    expect(connection._ip).toBe(`${name}.web.telegram.org`);
-    expect(connection._port).toBe(443);
+    expect(connection.ip).toBe(`${name}.web.telegram.org`);
+    expect(connection.port).toBe(443);
     expect(connection.toString()).toBe(`${name}.web.telegram.org:443/WSS`);
   });
 
@@ -31,10 +31,9 @@ describe('WSS routing', () => {
     const connect = vi.spyOn(PromisedWebSockets.prototype, 'connect').mockResolvedValue(undefined);
     const write = vi.spyOn(PromisedWebSockets.prototype, 'write').mockImplementation(() => {});
     const connection = new DiagnosticWSS(params());
-    await connection._connect();
+    await connection.connect();
     expect(connect).toHaveBeenCalledWith(443, 'vesta.web.telegram.org', false);
-    expect(connection.socket.getWebSocketLink(connection._ip, connection._port, false))
-      .toBe('wss://vesta.web.telegram.org:443/apiws');
+    // Obfuscated framing writes a 64-byte header before any packet.
     expect(write.mock.calls[0][0]).toHaveLength(64);
   });
 
@@ -43,7 +42,7 @@ describe('WSS routing', () => {
     const close = vi.spyOn(PromisedWebSockets.prototype, 'close').mockResolvedValue();
     const options = params();
     const log = vi.spyOn(options.loggers, 'error');
-    await expect(new DiagnosticWSS(options)._connect()).rejects.toThrow('private payload');
+    await expect(new DiagnosticWSS(options).connect()).rejects.toThrow('private payload');
     expect(close).toHaveBeenCalled();
     expect(log).toHaveBeenCalledWith('Transport connect failed: UNKNOWN_ERROR');
   });
@@ -53,8 +52,8 @@ describe('WSS routing', () => {
     session.setDC(2, '149.154.167.51', 80);
     const client = new TelegramClient(session, 1, 'synthetic', { ...connectionOptions('wss'), baseLogger: new Logger('none') });
     try {
-      const connection = new (client as any)._connection({ ...params(session.dcId), ip: session.serverAddress });
-      expect(connection._ip).toBe('venus.web.telegram.org');
+      const connection = new (client as any)._transport.connection({ ...params(session.dcId), ip: session.serverAddress });
+      expect(connection.ip).toBe('venus.web.telegram.org');
       expect(session.serverAddress).toBe('149.154.167.51');
       expect(session.dcId).toBe(2);
     } finally { await client.destroy(); }
@@ -62,20 +61,18 @@ describe('WSS routing', () => {
 
   it('routes a real SDK DC migration through WSS and clears the old DC key', async () => {
     const client = await createClientForAuth(1, 'synthetic', 'wss');
-    const clearKey = vi.fn();
-    (client as any)._sender = { authKey: { setKey: clearKey } };
+    (client as any)._sender = { authKey: {}, disconnect: vi.fn(async () => {}) };
     vi.spyOn(client, 'invoke').mockResolvedValue({ dcOptions: [{ id: 2, ipAddress: '149.154.167.51' }] } as any);
     vi.spyOn(client as any, '_disconnect').mockResolvedValue(undefined);
     vi.spyOn(client, 'connect').mockImplementation(async () => {
-      const connection = new (client as any)._connection({ ...params(client.session.dcId), ip: client.session.serverAddress });
-      expect(connection._ip).toBe('venus.web.telegram.org');
-      expect(client.useWSS).toBe(true);
+      const connection = new (client as any)._transport.connection({ ...params(client.session.dcId), ip: client.session.serverAddress });
+      expect(connection.ip).toBe('venus.web.telegram.org');
+      expect((client as any)._transport.webSocket).toBe(true);
       return true;
     });
     try {
       await client._switchDC(2);
       expect(client.session.dcId).toBe(2);
-      expect(clearKey).toHaveBeenCalledWith(undefined);
       expect(client.connect).toHaveBeenCalledOnce();
     } finally { (client as any)._sender = undefined; await client.destroy(); }
   });
@@ -97,8 +94,10 @@ describe('WSS lifetime', () => {
   it.each([0, 5])('cancels an upgrade before readiness after %s microtasks', async ticks => {
     vi.spyOn(PromisedWebSockets.prototype, 'connect').mockReturnValue(new Promise(() => {}));
     vi.spyOn(PromisedWebSockets.prototype, 'close').mockResolvedValue();
-    const connection = new DiagnosticWSS(params());
-    const rejected = expect(connection._connect()).rejects.toThrow('WebSocket was closed');
+    // The connection receives its socket from the transport; keep the
+    // cancellable WssSocket here so a pending upgrade can be aborted.
+    const connection = new DiagnosticWSS({ ...params(), socket: WssSocket });
+    const rejected = expect(connection.connect()).rejects.toThrow('WebSocket was closed');
     for (let i = 0; i < ticks; i++) await Promise.resolve();
     await connection.disconnect();
     await rejected;

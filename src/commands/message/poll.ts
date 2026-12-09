@@ -1,6 +1,7 @@
 import type { Command } from 'commander';
 import { Api } from 'telegram';
 import { generateRandomLong } from 'telegram/Helpers.js';
+import bigInt from 'big-integer';
 import { outputSuccess, outputError } from '../../lib/output.js';
 import { translateTelegramError } from '../../lib/errors.js';
 import { resolveEntity } from '../../lib/peer.js';
@@ -137,13 +138,16 @@ export async function messagePollAction(this: Command, chat: string): Promise<vo
         publicVoters: opts.public || undefined,
         multipleChoice: opts.multiple || undefined,
         closePeriod: closeInSeconds || undefined,
+        // Clients send zero when the poll hash is not known yet; the server
+        // assigns the real one. teleproto models it as a required long field.
+        hash: bigInt.zero,
       });
 
       const correctIdx = opts.correct !== undefined ? Number(opts.correct.trim()) - 1 : undefined;
       const inputMedia = new Api.InputMediaPoll({
         poll,
         correctAnswers: opts.quiz && correctIdx !== undefined
-          ? [Buffer.from(String(correctIdx))]
+          ? [correctIdx]
           : undefined,
         solution: opts.solution || undefined,
         solutionEntities: opts.solution ? [] : undefined,

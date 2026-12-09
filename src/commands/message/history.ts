@@ -1,7 +1,7 @@
 import type { Command } from 'commander';
 import { outputSuccess, outputError } from '../../lib/output.js';
 import { resolveEntity, assertForum } from '../../lib/peer.js';
-import { serializeMessage } from '../../lib/serialize.js';
+import { serializeMessage, hydrateRichMessages } from '../../lib/serialize.js';
 import { withAuth } from '../../lib/with-auth.js';
 import { validatePagination, parseIsoDate, parseTopicId } from '../../lib/validate.js';
 import { formatError } from '../../lib/errors.js';
@@ -76,6 +76,10 @@ export async function messageHistoryAction(this: Command, chatInput: string): Pr
     }
 
     const messages = await client.getMessages(entity, params);
+
+    // Rich messages can arrive truncated (`richMessage.part`); fetch the rest
+    // before rendering so long rich posts are not silently cut.
+    await hydrateRichMessages(messages as any[]);
 
     // Serialize messages
     let serialized: MessageItem[] = messages.map((msg: any) =>

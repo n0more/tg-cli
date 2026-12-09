@@ -22,10 +22,14 @@ const mockClientInstance = {
   removeEventHandler: vi.fn(),
 };
 
-vi.mock('telegram', () => ({
-  TelegramClient: vi.fn().mockImplementation(() => mockClientInstance),
-  sessions: { StringSession: vi.fn().mockImplementation((s: string) => ({ _session: s })) },
-}));
+vi.mock('telegram', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('telegram')>();
+  return {
+    ...actual,
+    TelegramClient: vi.fn().mockImplementation(() => mockClientInstance),
+    sessions: { StringSession: vi.fn().mockImplementation((s: string) => ({ _session: s })) },
+  };
+});
 
 vi.mock('telegram/events/NewMessage.js', () => ({
   NewMessage: class NewMessage {

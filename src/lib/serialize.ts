@@ -330,6 +330,51 @@ function forwardFromName(fwdFrom: any): string | null {
 }
 
 /**
+ * True when the media is the `messageMediaUnsupported` placeholder: the server
+ * could not represent the content in the negotiated layer (for example rich
+ * messages sent to an old client layer). Duck-typed so tests can mock the SDK.
+ */
+function isUnsupportedMedia(media: any): boolean {
+  if (!media) return false;
+  if (media.className === 'MessageMediaUnsupported') return true;
+  return typeof (Api as any).MessageMediaUnsupported === 'function'
+    && media instanceof (Api as any).MessageMediaUnsupported;
+}
+
+/**
+ * Markdown rendering of a rich message, or null when the message is not rich.
+ *
+ * teleproto (layer 236) delivers rich content in `richMessage` and renders it
+ * through the custom Message getters (`richMarkdown`, `richText`). An empty
+ * string is a valid rendering, so callers must compare against null.
+ */
+export function richMessageText(msg: any): string | null {
+  if (!msg?.richMessage) return null;
+  const markdown = msg.richMarkdown;
+  if (typeof markdown === 'string' && markdown.length > 0) return markdown;
+  const text = msg.richText;
+  if (typeof text === 'string' && text.length > 0) return text;
+  return '';
+}
+
+/**
+ * Fetch the remainder of truncated rich messages (`richMessage.part`).
+ *
+ * The server may deliver only the first part of a long rich message; the rest
+ * comes from `messages.getRichMessage`. Failures are tolerated (the partial
+ * text stays visible and `richPartial` marks it) and counted for callers that
+ * want to report them.
+ */
+export async function hydrateRichMessages(messages: Array<any>): Promise<number> {
+  const pending = messages.filter(
+    (msg) => msg?.richMessage?.part && typeof msg.fetchRichMessage === 'function',
+  );
+  if (pending.length === 0) return 0;
+  const results = await Promise.allSettled(pending.map((msg) => msg.fetchRichMessage()));
+  return results.filter((result) => result.status === 'rejected').length;
+}
+
+/**
  * Serialize a gramjs Api.Message to a MessageItem for JSON output.
  *
  * Handles: text messages, media messages (photo, video, voice, sticker, document),
@@ -341,12 +386,18 @@ export function serializeMessage(
   senderEntity?: Api.User | Api.Chat | Api.Channel,
 ): MessageItem {
   const isService = !!(msg as any).action;
-  const { mediaType, emoji } = detectMedia((msg as any).media);
+  const media = (msg as any).media;
+  const detected = detectMedia(media);
+  const richText = richMessageText(msg);
+  const isRich = richText !== null;
+  const mediaType = isRich ? 'rich' : detected.mediaType;
+  const emoji = detected.emoji;
 
-  const text = entitiesToMarkdown(
+  let text = entitiesToMarkdown(
     (msg as any).message ?? '',
     (msg as any).entities,
   );
+  if (isRich && richText) text = richText;
 
   // Extract reaction counts
   const reactions = extractReactions((msg as any).reactions);
@@ -364,7 +415,14 @@ export function serializeMessage(
     views: (msg as any).views ?? null,
     forwards: (msg as any).forwards ?? null,
     ...(reactions.length > 0 && { reactions }),
+    ...(isRich && (msg as any).richMessage?.part ? { richPartial: true } : {}),
   };
+
+  // Distinguish "the message has no text" from "the client could not read it":
+  // the unsupported placeholder hides content the negotiated layer cannot decode.
+  if (!text && !isRich && isUnsupportedMedia(media)) {
+    item.textUnavailable = true;
+  }
 
   if (isService) {
     const action = (msg as any).action;

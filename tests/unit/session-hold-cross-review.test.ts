@@ -7,10 +7,14 @@ import { SessionStore } from '../../src/lib/session-store.js';
 import { withClient } from '../../src/lib/client.js';
 
 const mocks = vi.hoisted(() => ({ connect: vi.fn(), destroy: vi.fn() }));
-vi.mock('telegram', () => ({
-  sessions: { StringSession: class {} },
-  TelegramClient: class { connect = mocks.connect; destroy = mocks.destroy; },
-}));
+vi.mock('telegram', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('telegram')>();
+  return {
+    ...actual,
+    sessions: { StringSession: class {} },
+    TelegramClient: class { connect = mocks.connect; destroy = mocks.destroy; },
+  };
+});
 
 /** Independent composition checks: real profile lock, controlled SDK lifecycle. */
 describe('deferred ownership after request completion', () => {

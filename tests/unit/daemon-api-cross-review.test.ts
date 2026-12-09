@@ -100,36 +100,34 @@ describe('independent real SDK daemon client review', () => {
       (value: unknown) => ({ value }), (error: unknown) => ({ error }),
     );
     await vi.advanceTimersByTimeAsync(1000);
-    expect(await result).toMatchObject({ value: { dcId: 4, _authenticated: true, userDisconnected: false } });
+    // teleproto keeps the sender lifecycle on the Session object; _connectSender
+    // only returns it after the connection and authorization step.
+    expect(await result).toMatchObject({ value: { _authenticated: true } });
     expect(errorsSeen).toEqual([]);
     expect(sender.connect).toHaveBeenCalledOnce();
     await view.settled();
   });
 
-  it('does not store cancelled request callbacks in a reusable exported MTProtoSender', async () => {
-    vi.useFakeTimers();
+  it('waits for an already-started shared connect after cancellation', async () => {
     const shared = sharedClient();
     const controller = new AbortController();
-    // Real sender creation, callback binding and exported-sender cache; no network.
-    vi.spyOn(shared as any, '_connectSender').mockImplementation(async (sender: any) => {
-      sender._userConnected = true;
-      return sender;
+    const started = deferred<void>();
+    const finish = deferred<void>();
+    const connect = vi.spyOn(shared, 'connect').mockImplementation(async () => {
+      started.resolve();
+      await finish.promise;
+      return true;
     });
     const view = createRequestClient(shared, controller.signal);
-    await view.client.getSender(2);
-    const sender = await (shared as any)._exportedSenderPromises.get(2);
-    const setAuthKey = vi.spyOn(shared.session, 'setAuthKey');
-    controller.abort(new Error('The originating request ended'));
-    await view.settled();
-
-    // A later key rotation or connection-break callback belongs to the shared
-    // transport, even if the command which first borrowed it has timed out.
-    const callback = Promise.resolve().then(() => sender._authKeyCallback(sender.authKey, 2));
-    await expect(callback).resolves.toBeUndefined();
-    expect(setAuthKey).toHaveBeenCalledWith(sender.authKey, 2);
-    const next = createRequestClient(shared, new AbortController().signal);
-    await expect(next.client.getSender(2)).resolves.toBeDefined();
-    await next.settled();
+    const connecting = view.client.connect();
+    await started.promise;
+    controller.abort(new Error('cancelled'));
+    const settling = view.settled();
+    finish.resolve();
+    await expect(connecting).resolves.toBe(true);
+    // The shared connect is SDK-lifetime work: cancellation must not reject it.
+    await settling;
+    expect(connect).toHaveBeenCalledOnce();
   });
 
   it('completes an already-started SDK DC switch when the initiating request aborts during disconnect', async () => {
@@ -138,15 +136,14 @@ describe('independent real SDK daemon client review', () => {
     const disconnectStarted = deferred<void>();
     const disconnectFinish = deferred<void>();
     const oldSender = {
-      authKey: { setKey: vi.fn(async () => {}) },
-      isConnected: () => true,
+      disconnect: vi.fn(async () => {
+        disconnectStarted.resolve();
+        await disconnectFinish.promise;
+      }),
     };
     (shared as any)._sender = oldSender;
     vi.spyOn(shared, 'getDC').mockResolvedValue({ id: 2, ipAddress: '127.0.0.1', port: 80 } as any);
-    vi.spyOn(shared as any, '_disconnect').mockImplementation(async () => {
-      disconnectStarted.resolve();
-      await disconnectFinish.promise;
-    });
+    vi.spyOn((shared as any)._network, 'purge').mockResolvedValue(undefined);
     const connect = vi.spyOn(shared, 'connect').mockImplementation(async function () {
       (this as any)._sender = { isConnected: () => true };
       return true;
@@ -188,26 +185,30 @@ describe('independent real SDK daemon client review', () => {
     await second.settled();
   });
 
-  it('recovers the shared connection if a request aborts inside SDK CONNECTION_NOT_INITED backoff', async () => {
+  it('does not replay a CONNECTION_NOT_INITED request after cancellation', async () => {
     vi.useFakeTimers();
     const shared = sharedClient();
+    const initialRetries = (shared as any)._requestRetries;
     let connected = true;
     const enqueue = vi.fn((state: any) => state.reject(new Error('CONNECTION_NOT_INITED')));
-    (shared as any)._sender = { isConnected: () => connected, addStateToQueue: enqueue };
+    (shared as any)._sender = {
+      isConnected: () => connected, userDisconnected: false,
+      _needsInitConnection: false, addStateToQueue: enqueue,
+    };
     const disconnect = vi.spyOn(shared, 'disconnect').mockImplementation(async () => { connected = false; });
-    const connect = vi.spyOn(shared, 'connect').mockImplementation(async () => { connected = true; return true; });
     const controller = new AbortController();
     const view = createRequestClient(shared, controller.signal);
     const invoking = view.client.invoke(new Api.help.GetConfig()).catch(() => undefined);
     await vi.advanceTimersByTimeAsync(0);
-    expect(disconnect).toHaveBeenCalledOnce();
     controller.abort(new Error('request timeout during recovery delay'));
     await vi.advanceTimersByTimeAsync(2000);
     await invoking;
     await view.settled();
-    expect(connect).toHaveBeenCalledOnce();
-    expect(shared.connected).toBe(true);
+    // The view pins retries to one: teleproto re-wraps with initConnection and
+    // retries on the shared sender, which would replay a cancelled request.
     expect(enqueue).toHaveBeenCalledOnce();
+    expect(disconnect).not.toHaveBeenCalled();
+    expect((shared as any)._requestRetries).toBe(initialRetries);
   });
 
   it('destroys a transport which late maintenance reopens before releasing the daemon session lease', async () => {
@@ -217,14 +218,18 @@ describe('independent real SDK daemon client review', () => {
     const disconnectFinish = deferred<void>();
     let connected = true;
     (shared as any)._sender = {
-      authKey: { setKey: vi.fn(async () => {}) }, isConnected: () => connected,
+      isConnected: () => connected,
+      disconnect: vi.fn(async () => {
+        disconnectStarted.resolve();
+        await disconnectFinish.promise;
+      }),
     };
     vi.spyOn(shared, 'getDC').mockResolvedValue({ id: 2, ipAddress: '127.0.0.1', port: 80 } as any);
-    vi.spyOn(shared as any, '_disconnect').mockImplementation(async () => {
-      disconnectStarted.resolve();
-      await disconnectFinish.promise;
-    });
+    vi.spyOn((shared as any)._network, 'purge').mockResolvedValue(undefined);
     vi.spyOn(shared, 'connect').mockImplementation(async function () {
+      // teleproto refuses to connect a destroyed client; mirror that so a late
+      // maintenance step cannot reopen the transport after stop().
+      if ((shared as any)._destroyed) throw new Error('Cannot connect a destroyed client');
       connected = true;
       (this as any)._sender = { isConnected: () => connected };
       return true;
@@ -258,13 +263,12 @@ describe('independent real SDK daemon client review', () => {
     (shared as any)._sender = { addStateToQueue: enqueue };
     const controller = new AbortController();
     const view = createRequestClient(shared, controller.signal);
-    const request = view.client.invoke(new Api.help.GetConfig());
-    const rejected = expect(request).rejects.toThrow('cancelled');
+    const request = view.client.invoke(new Api.help.GetConfig()).catch(error => error);
     await vi.advanceTimersByTimeAsync(0);
     expect(enqueue).toHaveBeenCalledOnce();
     controller.abort(new Error('cancelled'));
     await vi.advanceTimersByTimeAsync(2000);
-    await rejected;
+    await request;
     await view.settled();
     expect(enqueue).toHaveBeenCalledOnce();
     expect((shared as any)._requestRetries).toBe(initialRetries);

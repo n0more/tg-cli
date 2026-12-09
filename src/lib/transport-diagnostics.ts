@@ -22,7 +22,8 @@ export function describeTransportError(error: unknown): string {
     if (error instanceof InvalidBufferError) {
       const code = ownValue(error, 'code');
       return typeof code === 'number' && Number.isInteger(code) && code >= 100 && code <= 599
-        ? `INVALID_BUFFER (code=${code})` : 'INVALID_BUFFER';
+        ? `INVALID_BUFFER (code=${code})`
+        : 'INVALID_BUFFER';
     }
     if (error instanceof InvalidChecksumError) return 'INVALID_CHECKSUM';
     if (error instanceof TypeNotFoundError) return 'UNKNOWN_CONSTRUCTOR';
@@ -30,7 +31,7 @@ export function describeTransportError(error: unknown): string {
     const code = ownValue(error, 'code');
     if (typeof code === 'string' && NETWORK_CODES.has(code)) return code;
     const message = ownValue(error, 'message');
-    if (message === 'NetSocket was closed' || message === 'WebSocket was closed' || message === 'Not connected' || message === 'no data received') {
+    if (message === 'NetSocket was closed' || message === 'Socket was closed' || message === 'WebSocket was closed' || message === 'Not connected' || message === 'No data received' || message === 'no data received') {
       return 'CONNECTION_CLOSED';
     }
     if (message === 'TIMEOUT' || message === 'Timeout') return 'TIMEOUT';
@@ -38,44 +39,49 @@ export function describeTransportError(error: unknown): string {
   return 'UNKNOWN_ERROR';
 }
 
-/** Capture the receive failure before gramjs replaces it with "Not connected". */
+/**
+ * Capture the receive failure before the SDK replaces it with "Not connected".
+ *
+ * teleproto names the transport lifecycle members publicly: `connect()`,
+ * `recv()`, `log`, `ip`, `port` (gramjs used `_connect`/`_recv`/`_log`/`_ip`).
+ */
 export class DiagnosticTCPFull extends ConnectionTCPFull {
   private socketFailure?: string;
 
-  override async _connect(): Promise<void> {
+  override async connect(): Promise<void> {
     this.socketFailure = undefined;
     try {
-      await super._connect();
-      // gramjs can reduce a socket error to its generic closed-read error.
+      await super.connect();
+      // The SDK can reduce a socket error to its generic closed-read error.
       // Keep only the safe category, not the Error or its attached objects.
-      const socket = ownValue(this.socket, 'client');
+      const socket = ownValue(this.socket, 'socket');
       if (socket instanceof Socket) {
         socket.once('error', error => {
-          if (ownValue(this.socket, 'client') === socket) {
+          if (ownValue(this.socket, 'socket') === socket) {
             this.socketFailure = describeTransportError(error);
           }
         });
       }
     }
     catch (error) {
-      this._log.error(`Transport connect failed: ${describeTransportError(error)}`);
+      this.log.error(`Transport connect failed: ${describeTransportError(error)}`);
       throw error;
     }
   }
 
-  override async _recv(): Promise<Buffer> {
-    try { return await super._recv(); }
+  override async recv(): Promise<Buffer> {
+    try { return await super.recv(); }
     catch (error) {
       // Intentional shutdown closes the socket after clearing this flag.
       if (this.isConnected()) {
-        this._log.error(`Transport receive failed: ${this.socketFailure ?? describeTransportError(error)}`);
+        this.log.error(`Transport receive failed: ${this.socketFailure ?? describeTransportError(error)}`);
       }
       throw error;
     }
   }
 
   override toString(): string {
-    return `${this._ip}:${this._port}/TCPFull`;
+    return `${this.ip}:${this.port}/TCPFull`;
   }
 }
 

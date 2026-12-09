@@ -149,7 +149,14 @@ export async function withClient<T>(
   const cleanup = Promise.all([operation.then(() => {}, () => {}), teardown]).then(async ([, result]) => {
     // An SDK connect or callback can outlive the immediate timeout teardown.
     // Final destruction runs after every started operation has settled.
-    if (cancellation.signal.aborted) await client.destroy();
+    if (cancellation.signal.aborted) {
+      await client.destroy();
+      // The SDK caches destroy(): a sender created by an operation that was
+      // still starting when the first destroy ran escapes it. disconnect() is
+      // not cached and closes that late sender before the lock is released.
+      const lateDisconnect = (client as any).disconnect?.();
+      if (lateDisconnect) await lateDisconnect.catch(() => {});
+    }
     if (!result.ok) throw result.error;
   });
   // Consumers without an ownership hook still get late cleanup, without an
