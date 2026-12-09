@@ -267,7 +267,7 @@ vi.mock('telegram', () => ({
     StringSession: vi.fn().mockImplementation((s: string) => ({ _session: s })),
   },
   Api: {
-    channels: {
+    messages: {
       GetForumTopics: vi.fn().mockImplementation((args: any) => args),
     },
     ForumTopic: MockForumTopic,

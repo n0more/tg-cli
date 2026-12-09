@@ -141,6 +141,10 @@ export interface MessageItem {
   media?: MediaInfo;  // Only present when mediaType is not null
   editDate?: string;  // ISO string when message has been edited
   poll?: PollData;  // Present when message contains a poll
+  /** True when the message has content the client could not read (e.g. unsupported media). */
+  textUnavailable?: boolean;
+  /** True when the server sent a truncated rich message (`richMessage.part`) and the rest was not fetched. */
+  richPartial?: boolean;
 }
 
 /** Reaction count for a message. */

@@ -54,7 +54,7 @@
     "conf": "^15.1.0",
     "picocolors": "^1.1.1",
     "proper-lockfile": "^4.1.2",
-    "telegram": "^2.26.22",
+    "telegram": "npm:teleproto@1.236.0",
     "zod": "^4.3.6"
   },
   "overrides": {

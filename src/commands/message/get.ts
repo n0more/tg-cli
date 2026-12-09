@@ -1,7 +1,7 @@
 import type { Command } from 'commander';
 import { outputSuccess, outputError } from '../../lib/output.js';
 import { resolveEntity } from '../../lib/peer.js';
-import { messagePeerMarkedId, serializeMessage } from '../../lib/serialize.js';
+import { messagePeerMarkedId, serializeMessage, hydrateRichMessages } from '../../lib/serialize.js';
 import { buildEntityMap } from '../../lib/entity-map.js';
 import { withAuth } from '../../lib/with-auth.js';
 import { parseMessageIds } from '../../lib/validate.js';
@@ -37,6 +37,8 @@ export async function messageGetAction(
 
     // getMessages returns array where missing entries are undefined
     const result = await client.getMessages(entity, { ids: numericIds });
+
+    await hydrateRichMessages(result as any[]);
 
     const found: MessageItem[] = [];
     const notFound: number[] = [];

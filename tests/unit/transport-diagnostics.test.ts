@@ -1,4 +1,4 @@
-import 'telegram';
+import { TelegramClient } from 'telegram';
 import { createServer, type Socket } from 'node:net';
 import { once } from 'node:events';
 import { inspect } from 'node:util';
@@ -11,7 +11,6 @@ import { createGramjsLogger } from '../../src/lib/gramjs-logger.js';
 import { createClientForAuth } from '../../src/lib/client.js';
 import { connectOrThrow } from '../../src/lib/connect.js';
 import { setQuietMode, setVerboseMode } from '../../src/lib/cli-mode.js';
-import { MTProtoSender } from 'telegram/network/MTProtoSender.js';
 
 afterEach(() => {
   setQuietMode(false);
@@ -109,7 +108,9 @@ describe('real TCPFull receive loop against a local server', () => {
     try {
       await connection.connect();
       await connection.send(Buffer.alloc(20));
-      await expect(connection.recv()).rejects.toThrow('Not connected');
+      // teleproto surfaces the concrete read failure instead of masking it
+      // as "Not connected"; the diagnostic must keep the safe category.
+      await expect(connection.recv()).rejects.toThrow();
       const logged = stderr.mock.calls.flat().join('');
       expect(stdout).not.toHaveBeenCalled();
       expect(logged).not.toContain('synthetic-');
@@ -125,7 +126,9 @@ describe('real TCPFull receive loop against a local server', () => {
 
 describe('failed connection retries', () => {
   it('detects the real SDK false return and allows destroy to clean up its loop', async () => {
-    vi.spyOn(MTProtoSender.prototype, 'connect').mockResolvedValue(false);
+    // teleproto resolves connect() through _connectOnce(); a false return is
+    // still the SDK's "could not connect after retries" signal.
+    vi.spyOn(TelegramClient.prototype as any, '_connectOnce').mockResolvedValue(false);
     const client = await createClientForAuth(1, 'synthetic-secret');
     try {
       await expect(connectOrThrow(client)).rejects.toMatchObject({ code: 'CONNECTION_FAILED' });

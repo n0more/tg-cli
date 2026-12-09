@@ -40,6 +40,12 @@ git push origin main claweb
 
 - `feat/CLAWE-2494` — `tg message click` (нажатие инлайн-кнопки через
   `messages.getBotCallbackAnswer`) для живого смоука admin-seller.
+- `feat/CLAWE-2667` — SDK `telegram` подменён npm-алиасом
+  `npm:teleproto@1.236.0` (преемник gramJS, MTProto layer 236): чтение
+  rich-сообщений `@claweb_bot` (`richMessage`/`richMarkdown`, гидратация
+  `richMessage.part`). Импорты остаются `from 'telegram'`, поэтому синк с
+  upstream конфликтует одной строкой `package.json`; когда upstream перейдёт
+  на teleproto — алиас снять.
 
 Правила Claweb (пин, артефакт, резолвер, сессии) описаны в
 `claweb_main`: `docs/tg-cli.md`.

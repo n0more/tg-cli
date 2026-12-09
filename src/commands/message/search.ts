@@ -10,6 +10,7 @@ import {
   bigIntToString,
   markedPeerId,
   messagePeerMarkedId,
+  hydrateRichMessages,
 } from '../../lib/serialize.js';
 import { FILTER_MAP, VALID_FILTERS } from '../../lib/media-utils.js';
 import { withAuth } from '../../lib/with-auth.js';
@@ -183,6 +184,7 @@ export async function messageSearchAction(this: Command): Promise<void> {
             const nextOffsetId = result.messages.at(-1)?.id;
             if (!nextOffsetId || (offsetId !== 0 && nextOffsetId >= offsetId)) break;
             const entities = buildEntityMap(result);
+            await hydrateRichMessages(result.messages as any[]);
             for (const message of result.messages) {
               if (offsetId !== 0 && message.id >= offsetId) continue;
               const senderId = messagePeerMarkedId({ peerId: (message as any).fromId });
@@ -196,6 +198,8 @@ export async function messageSearchAction(this: Command): Promise<void> {
         }
 
         const messages = await client.getMessages(entity, { ...baseSearchParams, limit, addOffset: offset });
+
+        await hydrateRichMessages(messages as any[]);
 
         const serialized = messages.map((msg: any) =>
           serializeMessage(msg),
@@ -221,6 +225,7 @@ export async function messageSearchAction(this: Command): Promise<void> {
           try {
             const entity = await resolveEntity(client, chatId);
             const messages = await client.getMessages(entity, { ...baseSearchParams, addOffset: 0, limit: perChatLimit });
+            await hydrateRichMessages(messages as any[]);
             for (const msg of messages) {
               const msgChatId = messagePeerMarkedId(msg);
               const chat = (msg as any).chat || (msg as any)._chat;

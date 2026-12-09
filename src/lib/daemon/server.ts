@@ -135,15 +135,16 @@ export class DaemonServer {
       this.throwIfStopping();
       const session = new sessions.StringSession(sessionString);
       const logger = createGramjsLogger([this.clientOpts.apiHash, sessionString]);
-      this.client = new TelegramClient(session, this.clientOpts.apiId, this.clientOpts.apiHash, {
+      const client = new TelegramClient(session, this.clientOpts.apiId, this.clientOpts.apiHash, {
         connectionRetries: 3,
         retryDelay: 1000,
         floodSleepThreshold: 60,
         baseLogger: logger,
         ...connectionOptions(this.clientOpts.transport),
       });
-      installClientErrorDiagnostics(this.client, logger);
-      await connectOrThrow(this.client);
+      this.client = client;
+      installClientErrorDiagnostics(client, logger);
+      await connectOrThrow(client);
       this.throwIfStopping();
 
       this.server = createServer((socket) => this.handleConnection(socket));

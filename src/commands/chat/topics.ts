@@ -53,8 +53,8 @@ export async function chatTopicsAction(this: Command, chatInput: string): Promis
 
     while (collected.length < needed) {
       const result = await client.invoke(
-        new Api.channels.GetForumTopics({
-          channel: entity as Api.Channel,
+        new Api.messages.GetForumTopics({
+          peer: entity,
           offsetDate,
           offsetId,
           offsetTopic,

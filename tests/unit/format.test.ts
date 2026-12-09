@@ -190,7 +190,9 @@ describe('formatChatInfo', () => {
     expect(result).toContain('Description');
     expect(result).toContain('A test channel');
     expect(result).toContain('Members');
-    expect(result).toContain('1,234');
+    // Locale-dependent separator (the suite runs on developer machines with
+    // non-en locales too); assert the formatted value, not a fixed separator.
+    expect(result).toContain((1234).toLocaleString());
   });
 
   it('skips null fields', () => {

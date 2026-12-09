@@ -42,7 +42,7 @@ describe('gramjs diagnostics with the real SDK', () => {
     const client = await createClientForAuth(1, 'synthetic-hash');
     await client.destroy();
     expect(stdout).not.toHaveBeenCalled();
-    expect(stderr.mock.calls.flat().join('')).toContain('Running gramJS version');
+    expect(stderr.mock.calls.flat().join('')).toMatch(/Running (gramJS|teleproto) version/);
   });
 
   it('honors quiet over verbose and routes warning/error diagnostics only to stderr', () => {

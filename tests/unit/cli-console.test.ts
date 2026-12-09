@@ -65,7 +65,10 @@ describe('CLI dependency console guard', () => {
     const diagnostics = stderr.mock.calls.flat().join('');
     expect(diagnostics).not.toContain('synthetic-');
     if (quiet) expect(stderr).not.toHaveBeenCalled();
-    else expect(diagnostics).toContain('Dependency console.log output omitted');
+    // gramJS printed the initialization failure through console.log; teleproto
+    // routes it through its logger. Either way the guard must contain the
+    // failure branch without leaking the payload.
+    else expect(diagnostics).toMatch(/Dependency console\.log output omitted|gramjs error/);
   });
 
   it('leaves console untouched until explicitly installed and restores it', () => {
